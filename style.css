@@ -91,13 +91,13 @@ dialog button { min-height:36px; min-width:36px; background:#202f30; border:1px 
 /* Give the square arena the handheld's available height. */
 body { padding:clamp(5px, 1.3vw, 16px); }
 .console {
-  width:min(100%, 1060px, calc((100svh - 158px) * 1.25));
+  width:min(100%, 1060px, calc((100svh - 222px) * 1.25));
   min-width:min(100%, 330px);
   padding:clamp(5px, 1.1vw, 14px);
 }
-.console.playing { width:min(100%, 1060px, calc((100svh - 125px) * 1.25)); }
+.console.playing { width:min(100%, 1060px, calc((100svh - 178px) * 1.25)); }
 .playing .console-edge, .playing .grille { display:none; }
-.bevel,.bezel { padding:clamp(4px, .65vw, 8px); }
+.bezel { padding:clamp(4px, .65vw, 8px); }
 #knob { transform:translate3d(var(--x),var(--y),0); transition:transform .2s cubic-bezier(.18,.82,.33,1.13); will-change:transform; }
 #stick.dragging #knob { transition:none; }
 #stick { user-select:none; -webkit-user-select:none; }
