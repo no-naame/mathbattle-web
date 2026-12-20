@@ -1,86 +1,87 @@
-export const WIDTH = 900;
-export const HEIGHT = 500;
-export const FIGHTER_WIDTH = 40;
-export const FIGHTER_HEIGHT = 60;
-export const HALF = WIDTH / 2;
-export const DIVIDER = 10;
-const SHOT_SPEED = 600;
-const MOVE_SPEED = 540;
-const FIRE_INTERVAL = .26;
-const BULLET_WIDTH = 10;
-const BULLET_HEIGHT = 5;
+export const WIDTH = 960;
+export const HEIGHT = 540;
+const MID = WIDTH / 2;
+const RADIUS = 32;
+const DX_MIN = 37;
+const DY_MIN = 56;
+const DY_MAX = HEIGHT - 38;
+const clamp = (n, min, max) => Math.max(min, Math.min(max, n));
 
-export function createRound() {
+export const opponentOf = fighter => fighter === 'suri' ? 'harshit' : 'suri';
+
+export function makeWave(wave = 1, shield = 3) {
   return {
-    yellow: { x: 100, y: 200, cooldown: 0 },
-    red: { x: 700, y: 200, cooldown: 0 },
-    shots: [],
-    winner: null,
-    elapsed: 0,
+    wave, shield, time: 0, result: null, shots: [],
+    player: {x:153,y:285,hp:shield,cooldown:0,recoil:0,vy:0},
+    enemy: {x:794,y:241,hp:Math.min(4, 2 + Math.floor((wave-1)/3)),cooldown:.75,recoil:0,vy:0},
   };
 }
 
-function move(ship, input, dt, minX, maxX) {
-  const x = Number(Boolean(input.right)) - Number(Boolean(input.left));
-  const y = Number(Boolean(input.down)) - Number(Boolean(input.up));
-  const distance = MOVE_SPEED * dt / (Math.hypot(x, y) || 1);
-  ship.x = Math.min(maxX, Math.max(minX, ship.x + x * distance));
-  ship.y = Math.min(HEIGHT - FIGHTER_HEIGHT, Math.max(0, ship.y + y * distance));
+function projectile(source, owner, direction, angle, speed) {
+  const vx = Math.cos(angle) * speed * direction;
+  const vy = Math.sin(angle) * speed;
+  return {owner,x:source.x+direction*RADIUS,y:source.y+5,vx,vy};
 }
 
-export function cpuInput(round) {
-  const { red, yellow } = round;
-  const phase = Math.sin(round.elapsed * 2);
-  const desiredY = yellow.y + (Math.abs(phase) > .72 ? 78 * Math.sign(phase) : 0);
-  return {
-    up: red.y - desiredY > 9,
-    down: desiredY - red.y > 9,
-    fire: round.elapsed > .9 && Math.abs(red.y - yellow.y) < 21 && red.cooldown <= 0,
-  };
+function go(pilot, dx, dy, speed, dt, low, high) {
+  pilot.x = clamp(pilot.x + dx * speed * dt, low, high);
+  const priorY = pilot.y;
+  pilot.y = clamp(pilot.y + dy * speed * dt, DY_MIN, DY_MAX);
+  pilot.vy = (pilot.y-priorY)/dt;
 }
 
-export function step(round, dt, yellowInput, redInput) {
-  if (round.winner) return [];
+export function step(state, input, dt) {
+  if (state.result || dt <= 0) return [];
+  const {player,enemy,wave} = state;
   const effects = [];
-  round.elapsed += dt;
-  move(round.yellow, yellowInput, dt, 0, HALF - DIVIDER / 2 - FIGHTER_WIDTH);
-  move(round.red, redInput, dt, HALF + DIVIDER / 2, WIDTH - FIGHTER_WIDTH);
-
-  for (const [owner, input] of [['yellow', yellowInput], ['red', redInput]]) {
-    const ship = round[owner];
-    ship.cooldown = Math.max(0, ship.cooldown - dt);
-    if (input.fire && ship.cooldown === 0) {
-      const fromLeft = owner === 'yellow';
-      round.shots.push({
-        owner,
-        x: fromLeft ? ship.x + FIGHTER_WIDTH : ship.x - BULLET_WIDTH,
-        y: ship.y + (FIGHTER_HEIGHT - BULLET_HEIGHT) / 2,
-      });
-      ship.cooldown = owner === 'red' && input.cpu ? .9 : FIRE_INTERVAL;
-      effects.push('fire');
-    }
+  state.time += dt;
+  for (const ship of [player,enemy]) {
+    ship.cooldown = Math.max(0,ship.cooldown-dt);
+    ship.recoil = Math.max(0,ship.recoil-dt*4.8);
   }
-
-  const hits = new Set();
-  round.shots = round.shots.filter(shot => {
-    const oldX = shot.x;
-    const fromLeft = shot.owner === 'yellow';
-    shot.x += (fromLeft ? 1 : -1) * SHOT_SPEED * dt;
-    const target = fromLeft ? round.red : round.yellow;
-    if (
-      Math.min(oldX, shot.x) < target.x + FIGHTER_WIDTH &&
-      Math.max(oldX, shot.x) + BULLET_WIDTH > target.x &&
-      shot.y < target.y + FIGHTER_HEIGHT &&
-      shot.y + BULLET_HEIGHT > target.y
-    ) {
-      hits.add(shot.owner);
+  go(player,input.x,input.y,460,dt,DX_MIN,MID-48);
+  const level = Math.min(10,wave-1);
+  const beat = Math.sin(state.time*(2.6+level*.23));
+  const threat = state.shots.find(shot => shot.owner === 'player' && enemy.x-shot.x < 150+level*9 &&
+    enemy.x>shot.x && Math.abs(shot.y-enemy.y)<RADIUS+7);
+  const drift = state.time < .72 ? .18 : beat;
+  const target = threat && wave > 1 ? enemy.y + (enemy.y < DY_MAX-66 && (enemy.y>threat.y || enemy.y<DY_MIN+66) ? 90 : -90)
+    : player.y + (48 + level*4)*drift;
+  go(enemy,Math.sin(state.time*1.65)*.35,clamp((target-enemy.y)/59,-1,1),
+    325+level*19,dt,MID+49,WIDTH-DX_MIN);
+  if (input.fire && !player.cooldown) {
+    state.shots.push(projectile(player,'player',1,0,860));
+    player.cooldown=.19;
+    player.recoil=1;
+    effects.push({type:'fire',owner:'player'});
+  }
+  if (!enemy.cooldown && Math.abs(player.y-enemy.y) < 145+level*8) {
+    const aim = clamp((player.y+player.vy*(.055+level*.011)-enemy.y)/(enemy.x-player.x),-.42,.42);
+    state.shots.push(projectile(enemy,'enemy',-1,Math.atan(aim),640+level*29));
+    if (wave>=4 && Math.sin(state.time*3)>.3)
+      state.shots.push(projectile(enemy,'enemy',-1,Math.atan(aim)+.14,640+level*29));
+    enemy.cooldown=.63-level*.037;
+    enemy.recoil=1;
+    effects.push({type:'fire',owner:'enemy'});
+  }
+  state.shots = state.shots.filter(shot => {
+    const target = shot.owner==='player' ? enemy : player;
+    const oldX=shot.x;
+    shot.x+=shot.vx*dt;
+    shot.y+=shot.vy*dt;
+    if (target.hp && Math.min(oldX,shot.x)<target.x+RADIUS-5 &&
+        Math.max(oldX,shot.x)>target.x-RADIUS+5 && Math.abs(shot.y-target.y)<RADIUS-3) {
+      if (shot.owner==='player' || state.time >= (target.safeUntil || 0)) {
+        target.hp--;
+        target.safeUntil=state.time+.46;
+        effects.push({type:'hit',owner:shot.owner,x:target.x,y:target.y});
+      }
       return false;
     }
-    return shot.x < WIDTH && shot.x + BULLET_WIDTH > 0;
+    return shot.x>-25 && shot.x<WIDTH+25 && shot.y>0 && shot.y<HEIGHT;
   });
-  if (hits.size) {
-    round.winner = hits.size === 2 ? 'draw' : [...hits][0];
-    effects.push('hit');
-  }
+  state.shield=player.hp;
+  if (!player.hp) state.result='loss';
+  else if (!enemy.hp) state.result='clear';
   return effects;
 }

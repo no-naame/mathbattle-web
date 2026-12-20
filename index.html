@@ -2,74 +2,52 @@
 <html lang="en">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="theme-color" content="#121810">
-  <title>MathBattle — College Arcade</title>
-  <meta name="description" content="Play the 2024 college arcade duel on a keyboard or touchscreen. One hit wins.">
-  <link rel="stylesheet" href="style.css">
-  <script type="module" src="main.mjs"></script>
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#111617">
+  <meta name="description" content="A one-player tactical arcade duel. Pick Suri or Harshit and take on the AI.">
+  <title>MathBattle</title>
+  <link rel="stylesheet" href="./style.css">
+  <script type="module" src="./main.mjs"></script>
 </head>
 <body>
-  <main>
-    <header>
-      <div>
-        <div class="masthead">College Arcade <span>·</span> January 2024</div>
-        <h1>MathBattle<span>.</span></h1>
+  <main class="console" aria-label="MathBattle handheld">
+    <header class="console-edge">
+      <span class="brand">MATH<span>BATTLE</span></span>
+      <div class="tools">
+        <button type="button" id="scores-open">Scores</button>
+        <button type="button" id="sound" aria-pressed="false">Sound off</button>
       </div>
-      <button id="sound" type="button" aria-pressed="false">Sound off</button>
     </header>
-
-    <form id="setup" aria-label="Match setup">
-      <label>Mode
-        <select id="mode"><option value="solo">Solo vs CPU</option><option value="local">Local two-player</option></select>
-      </label>
-      <label>Arena
-        <select id="arena"><option value="classic">Original classroom</option><option value="campus">Campus rematch</option><option value="orbit">Space duel</option></select>
-      </label>
-      <button id="start" class="primary" type="submit">Start match</button>
-    </form>
-
-    <section class="cabinet" aria-label="Game">
-      <div class="scoreboard">
-        <div class="yellow">Player 1 <strong id="yellow-score">0</strong></div>
-        <span id="status" role="status">One hit wins</span>
-        <div class="red"><strong id="red-score">0</strong> <span id="opponent">CPU</span></div>
-      </div>
-      <div id="stage">
-        <canvas id="field" width="900" height="500" aria-label="Split arena. Yellow player on the left, red opponent on the right."></canvas>
-        <div id="result" class="result" hidden>
-          <div id="winner" class="masthead"></div>
-          <p id="quote"></p>
-          <button id="rematch" class="primary" type="button">Rematch</button>
+    <div class="bezel">
+      <div class="screen">
+        <canvas id="arena" width="960" height="540" aria-label="MathBattle arena"></canvas>
+        <div class="hud" id="hud" hidden>
+          <span id="shields" aria-label="Three shields">◆ ◆ ◆</span><span id="wave">WAVE 01</span><span>AI <b id="enemy-hp"></b></span>
         </div>
-      </div>
-      <div class="touch-controls" aria-label="Touch controls">
-        <fieldset class="player-control yellow" data-player="yellow">
-          <legend>Player 1</legend>
-          <div class="pad">
-            <button type="button" class="up" data-action="up" aria-label="Player 1 move up">↑</button>
-            <button type="button" class="left" data-action="left" aria-label="Player 1 move left">←</button>
-            <button type="button" class="down" data-action="down" aria-label="Player 1 move down">↓</button>
-            <button type="button" class="right" data-action="right" aria-label="Player 1 move right">→</button>
+        <form class="in-screen" id="menu">
+          <h1 id="screen-title">MathBattle</h1>
+          <div class="fighters" id="fighters" role="group" aria-label="Choose a fighter">
+            <button type="button" data-fighter="suri" aria-pressed="true">Suri</button>
+            <button type="button" data-fighter="harshit" aria-pressed="false">Harshit</button>
           </div>
-          <button type="button" class="fire" data-action="fire" aria-label="Player 1 fire">Fire</button>
-        </fieldset>
-        <fieldset class="player-control red" data-player="red" hidden>
-          <legend>Player 2</legend>
-          <div class="pad">
-            <button type="button" class="up" data-action="up" aria-label="Player 2 move up">↑</button>
-            <button type="button" class="left" data-action="left" aria-label="Player 2 move left">←</button>
-            <button type="button" class="down" data-action="down" aria-label="Player 2 move down">↓</button>
-            <button type="button" class="right" data-action="right" aria-label="Player 2 move right">→</button>
-          </div>
-          <button type="button" class="fire" data-action="fire" aria-label="Player 2 fire">Fire</button>
-        </fieldset>
+          <input id="player-name" aria-label="Player name" placeholder="Player name" maxlength="18" required autocomplete="nickname" enterkeyhint="go">
+          <button type="submit" id="start">Fight AI <span aria-hidden="true">▸</span></button>
+        </form>
+        <p id="score-toast" role="status" hidden></p>
       </div>
-    </section>
-    <footer>
-      <p><kbd>WASD</kbd> + <kbd>1</kbd> Player 1 <span>·</span> <kbd>← ↑ → ↓</kbd> + <kbd>0</kbd> Player 2</p>
-      <a href="https://github.com/no-naame/MathBattle">Original Pygame source ↗</a>
-    </footer>
+    </div>
+    <div class="deck">
+      <div id="stick" aria-hidden="true"><div id="knob"><i></i></div></div>
+      <div class="grille" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></div>
+      <button type="button" id="fire" aria-keyshortcuts="Space">FIRE</button>
+    </div>
+    <footer><span>WASD / ↑↓←→</span><span>SPACE · FIRE</span></footer>
+    <p id="notice" class="sr-only" aria-live="polite"></p>
+    <dialog id="scores" aria-labelledby="scores-title">
+      <header><h2 id="scores-title">Leaderboard</h2><form method="dialog"><button aria-label="Close leaderboard">✕</button></form></header>
+      <p id="scores-message">Loading scores…</p>
+      <ol id="score-list"></ol>
+    </dialog>
   </main>
 </body>
 </html>
