@@ -14,6 +14,7 @@ const hud = byId('hud');
 const notice = byId('notice');
 const screenTitle=byId('screen-title');
 const interlude=byId('interlude');
+const rewardText=byId('reward');
 const consoleCase=document.querySelector('.console');
 const loadImage=path => Object.assign(new Image(),{src:'./assets/'+path});
 const arena=loadImage('SoumitraSir1.jpeg');
@@ -37,6 +38,8 @@ let flash = 0;
 let last = 0;
 let stickId = null;
 let axis = {x:0,y:0};
+let movement={x:0,y:0};
+let anchor;
 let fireId = null;
 let tap = 0;
 const keys = new Set();
@@ -76,12 +79,12 @@ fighters.forEach(button => button.addEventListener('click', () => {
   selected=button.dataset.fighter;
   fighters.forEach(item => item.setAttribute('aria-pressed',String(item===button)));
   const rival=art[opponentOf(selected)].name;
-  byId('start-label').textContent='Play '+rival;
-  notice.textContent=`You are ${button.textContent}. You play ${rival}.`;
+  byId('start-label').textContent='Play against '+rival;
+  notice.textContent=`You play as ${art[selected].name}, against ${rival}.`;
 }));
 
-function begin(wave=1, {shield=3,speed=0,rapid=0}={}) {
-  round=makeWave(wave,shield,speed,rapid);
+function begin(wave=1, {shield=3,speed=0,spread=1}={}) {
+  round=makeWave(wave,shield,speed,spread);
   queuedWave=0;
   sparks.length=0;
   flash=0;
@@ -89,10 +92,11 @@ function begin(wave=1, {shield=3,speed=0,rapid=0}={}) {
   clearInput();
   menu.hidden=true;
   interlude.hidden=true;
+  rewardText.hidden=true;
   consoleCase.classList.add('playing');
   hud.hidden=false;
   updateHud();
-  notice.textContent=`Wave ${wave}`;
+  notice.textContent=`Score ${wave-1}`;
 }
 
 menu.addEventListener('submit', event => {
@@ -116,8 +120,8 @@ window.addEventListener('keyup',event => keys.delete(event.code));
 
 function setStick(event) {
   const box=stick.getBoundingClientRect();
-  const x=event.clientX-box.left-box.width/2;
-  const y=event.clientY-box.top-box.height/2;
+  const x=event.clientX-(anchor?.x ?? box.left+box.width/2);
+  const y=event.clientY-(anchor?.y ?? box.top+box.height/2);
   const extent=box.width*.30;
   const length=Math.hypot(x,y);
   const scale=length>extent ? extent/length : 1;
@@ -129,6 +133,7 @@ function setStick(event) {
 }
 function resetStick() {
   stickId=null;
+  anchor=null;
   stick.classList.remove('dragging');
   axis={x:0,y:0};
   stick.style.setProperty('--x','0px');
@@ -139,6 +144,7 @@ stick.addEventListener('pointerdown',event => {
   if (!running || stickId!==null || event.button!==0) return;
   event.preventDefault();
   stickId=event.pointerId;
+  anchor=event.pointerType==='touch' ? {x:event.clientX,y:event.clientY} : null;
   stick.classList.add('dragging');
   stick.setPointerCapture(stickId);
   setStick(event);
@@ -171,6 +177,7 @@ for (const type of ['pointerup','pointercancel','lostpointercapture']) {
 
 function clearInput() {
   keys.clear();
+  movement={x:0,y:0};
   resetStick();
   fireId=null;
   fire.classList.remove('down');
@@ -181,8 +188,11 @@ document.addEventListener('visibilitychange',() => {
   if (document.hidden) clearInput();
 });
 
-function controls() {
-  const vector={...axis};
+function controls(dt) {
+  const ease=1-Math.exp(-dt*32);
+  movement.x+=(axis.x-movement.x)*ease;
+  movement.y+=(axis.y-movement.y)*ease;
+  const vector={...movement};
   for (const [key,[axisName,value]] of Object.entries(direction))
     if (keys.has(key)) vector[axisName]+=value;
   const scale=Math.max(1,Math.hypot(vector.x,vector.y));
@@ -192,7 +202,7 @@ function controls() {
 function updateHud() {
   byId('shields').textContent=Array.from({length:Math.max(3,round.shield)},(_,i) => i<round.shield ? '◆' : '◇').join(' ');
   byId('shields').setAttribute('aria-label',`${round.shield} shields`);
-  byId('wave').textContent='WAVE '+String(round.wave).padStart(2,'0');
+  byId('score-value').textContent=String(round.wave-(round.result==='clear'?0:1)).padStart(2,'0');
   byId('enemy-hp').textContent='◆'.repeat(round.enemy.hp);
 }
 
@@ -254,6 +264,14 @@ function draw(time) {
   if (arena.naturalWidth) ctx.drawImage(arena,0,6,800,730,-4,-4,WIDTH+8,HEIGHT+8);
   ctx.fillStyle='rgba(2,18,26,.12)';
   ctx.fillRect(0,0,WIDTH,HEIGHT);
+  if (queuedWave) {
+    const pulse=Math.max(0,queuedWave-2.2);
+    const glow=ctx.createRadialGradient(WIDTH*.59,HEIGHT*.25,12,WIDTH*.59,HEIGHT*.25,280);
+    glow.addColorStop(0,`rgba(255,148,83,${pulse*.48})`);
+    glow.addColorStop(1,'rgba(255,148,83,0)');
+    ctx.fillStyle=glow;
+    ctx.fillRect(0,0,WIDTH,HEIGHT);
+  }
   ctx.fillStyle='#080f14b9';
   ctx.fillRect(WIDTH/2-3,0,6,HEIGHT);
   for (const shot of round.shots) {
@@ -270,6 +288,17 @@ function draw(time) {
     ctx.fillStyle=gradient;
     ctx.fillRect(-29,-3,36,6);
     ctx.restore();
+  }
+  if (round.speed && Math.hypot(movement.x,movement.y)>.55) {
+    ctx.strokeStyle='#ffc85e86';
+    ctx.lineWidth=3;
+    for (let i=0;i<3;i++) {
+      const offset=i*13-13;
+      ctx.beginPath();
+      ctx.moveTo(round.player.x-movement.x*43+offset,round.player.y-movement.y*43);
+      ctx.lineTo(round.player.x-movement.x*(76+i*6)+offset,round.player.y-movement.y*(76+i*6));
+      ctx.stroke();
+    }
   }
   paintPilot(round.player,selected,1,time);
   paintPilot(round.enemy,opponentOf(selected),-1,time);
@@ -295,18 +324,24 @@ function frame(milliseconds) {
     return;
   }
   if (running && !round.result) {
-    const changes=step(round,controls(),dt);
+    const changes=step(round,controls(dt),dt);
     effects(changes);
     tap=Math.max(0,tap-dt);
     if (changes.some(event => event.type==='hit')) updateHud();
     if (round.result==='clear') {
       clearInput();
       reward=rewardAfter(round);
-      queuedWave=2.5;
+      queuedWave=2.85;
+      const rival=art[opponentOf(selected)].name;
       byId('dialogue').textContent=quote(selected);
-      byId('reward').textContent=reward.label;
+      byId('banter').textContent=round.wave%2 ? `${rival}: Aur dada gaay!` : 'Soumitra sir: Bas? Phir se.';
+      rewardText.textContent=reward.label;
+      rewardText.dataset.kind=reward.kind;
+      rewardText.style.left=`${Math.max(20,Math.min(43,round.player.x/WIDTH*100))}%`;
+      rewardText.style.top=`${Math.max(27,Math.min(73,round.player.y/HEIGHT*100))}%`;
+      rewardText.hidden=false;
       interlude.hidden=false;
-      notice.textContent=`Wave clear. ${quote(selected)}. ${reward.label}.`;
+      notice.textContent=`Knockout. Score ${round.wave}. ${quote(selected)}. ${reward.label}.`;
       leaderboard.score(round.wave);
     }
     if (round.result==='loss') {
@@ -316,7 +351,7 @@ function frame(milliseconds) {
       hud.hidden=true;
       screenTitle.textContent=quote(opponentOf(selected));
       menu.hidden=false;
-      notice.textContent='Run ended on wave '+round.wave;
+      notice.textContent='Final score '+(round.wave-1);
     }
   } else if (queuedWave) {
     queuedWave=Math.max(0,queuedWave-dt);

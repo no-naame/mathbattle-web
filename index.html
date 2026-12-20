@@ -22,22 +22,24 @@
       <div class="screen">
         <canvas id="arena" width="900" height="720" aria-label="MathBattle arena"></canvas>
         <div class="hud" id="hud" hidden>
-          <span id="shields" aria-label="Three shields">◆ ◆ ◆</span><span id="wave">WAVE 01</span><span id="enemy-hp" aria-label="Opponent lifelines"></span>
+          <span id="shields" aria-label="Three shields">◆ ◆ ◆</span><span id="score">SCORE <b id="score-value">00</b></span><span id="enemy-hp" aria-label="Opponent lifelines"></span>
         </div>
         <form class="in-screen" id="menu">
           <h1 id="screen-title">MathBattle</h1>
+          <p class="setup-story">Soumitra sir pulls the strings.</p>
           <div class="fighters" id="fighters" role="group" aria-label="Choose a fighter">
-            <button type="button" data-fighter="suri" aria-pressed="true">Suri</button>
-            <button type="button" data-fighter="harshit" aria-pressed="false">Harshit</button>
+            <button type="button" data-fighter="suri" aria-pressed="true">Play as Suri</button>
+            <button type="button" data-fighter="harshit" aria-pressed="false">Play as Harshit</button>
           </div>
           <input id="player-name" aria-label="Player name" placeholder="Player name" maxlength="18" required autocomplete="nickname" enterkeyhint="go">
-          <button type="submit" id="start"><span id="start-label">Play Harshit</span> <span aria-hidden="true">▸</span></button>
+          <button type="submit" id="start"><span id="start-label">Play against Harshit</span> <span aria-hidden="true">▸</span></button>
         </form>
         <div id="interlude" class="interlude" hidden>
+          <strong class="ko">K.O.</strong>
           <p id="dialogue"></p>
-          <span>Aur dada gaay</span>
-          <strong id="reward"></strong>
+          <span id="banter"></span>
         </div>
+        <strong id="reward" hidden></strong>
         <p id="score-toast" role="status" hidden></p>
       </div>
     </div>

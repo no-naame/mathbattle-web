@@ -20,7 +20,7 @@ export function mountLeaderboard() {
 
   function rows({leaders,rank}) {
     list.replaceChildren();
-    message.textContent=leaders.length ? (rank ? `Your rank: #${rank}` : 'Best wave cleared') : 'Clear a wave to set the first score.';
+    message.textContent=leaders.length ? (rank ? `Your rank: #${rank}` : 'Best score') : 'Win a round to set the first score.';
     for (const entry of leaders) {
       const row=document.createElement('li');
       const name=document.createElement('span');
@@ -83,7 +83,7 @@ export function mountLeaderboard() {
         const board=await response.json();
         if (profile!==player || submitted!==wave) return;
         if (dialog.open) rows(board);
-        if (board.rank) announce(`Rank #${board.rank} · Best wave ${board.best}`);
+        if (board.rank) announce(`Rank #${board.rank} · Best score ${board.best}`);
       } catch {
         if (profile===player && submitted===wave) {
           submitted=0;

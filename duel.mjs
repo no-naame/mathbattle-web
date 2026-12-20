@@ -9,24 +9,25 @@ const clamp = (n, min, max) => Math.max(min, Math.min(max, n));
 
 export const opponentOf = fighter => fighter === 'suri' ? 'harshit' : 'suri';
 
-export function makeWave(wave = 1, shield = 3, speed = 0, rapid = 0) {
+export function makeWave(wave = 1, shield = 3, speed = 0, spread = 1) {
   return {
-    wave, shield, speed, rapid, time: 0, result: null, shots: [],
+    wave, shield, speed, spread, time: 0, result: null, shots: [],
     player: {x:143,y:365,hp:shield,cooldown:0,recoil:0,vy:0},
     enemy: {x:754,y:331,hp:Math.min(4, 2 + Math.floor((wave-1)/3)),cooldown:.75,recoil:0,vy:0},
   };
 }
 
-export function rewardAfter({wave,shield,speed,rapid}) {
-  if (wave%3===0 && shield<4) return {shield:shield+1,speed,rapid,label:'+1 lifeline'};
-  if (wave%3===1 && shield<3) return {shield:shield+1,speed,rapid,label:'+1 lifeline'};
-  if (wave%3!==2 && speed<138) {
-    const bonus=Math.min(46,138-speed);
-    return {shield,speed:speed+bonus,rapid,label:'Movement boost'};
-  }
-  if (rapid<.06) return {shield,speed,rapid:Math.min(.06,rapid+.02),label:'Faster shots'};
-  if (shield<4) return {shield:shield+1,speed,rapid,label:'+1 lifeline'};
-  return {shield,speed,rapid,label:'Boosts maxed'};
+export function rewardAfter({wave,shield,speed,spread}) {
+  const state={shield,speed,spread};
+  if ((wave%3===0 || shield===1) && shield<4)
+    return {...state,shield:shield+1,label:'+1 LIFELINE',kind:'life'};
+  if (wave%3!==2 && speed<255)
+    return {...state,speed:speed+85,label:'+1 SPEED',kind:'speed'};
+  if (spread<4)
+    return {...state,spread:spread+1,label:`${spread+1}× SHOT`,kind:'spread'};
+  if (shield<4)
+    return {...state,shield:shield+1,label:'+1 LIFELINE',kind:'life'};
+  return {...state,label:'FULL POWER',kind:'full'};
 }
 
 function projectile(source, owner, direction, angle, speed) {
@@ -51,7 +52,7 @@ export function step(state, input, dt) {
     ship.cooldown = Math.max(0,ship.cooldown-dt);
     ship.recoil = Math.max(0,ship.recoil-dt*4.8);
   }
-  go(player,input.x,input.y,460+state.speed,dt,DX_MIN,MID-56);
+  go(player,input.x,input.y,505+state.speed,dt,DX_MIN,MID-56);
   const level = Math.min(10,wave-1);
   const beat = Math.sin(state.time*(2.6+level*.23));
   const threat = state.shots.find(shot => shot.owner === 'player' && enemy.x-shot.x < 150+level*9 &&
@@ -62,8 +63,11 @@ export function step(state, input, dt) {
   go(enemy,Math.sin(state.time*1.65)*.35,clamp((target-enemy.y)/59,-1,1),
     325+level*19,dt,MID+56,WIDTH-DX_MIN);
   if (input.fire && !player.cooldown) {
-    state.shots.push(projectile(player,'player',1,0,860));
-    player.cooldown=.19-state.rapid;
+    for (let i=0;i<state.spread;i++) {
+      const angle=(i-(state.spread-1)/2)*.115;
+      state.shots.push(projectile(player,'player',1,angle,860));
+    }
+    player.cooldown=.19;
     player.recoil=1;
     effects.push({type:'fire',owner:'player'});
   }
