@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#111617">
-  <meta name="description" content="A one-player tactical arcade duel. Pick Suri or Harshit and take on the AI.">
+  <meta name="description" content="A one-player tactical arcade duel. Pick Suri or Harshit and face your rival.">
   <title>MathBattle</title>
   <link rel="stylesheet" href="./style.css">
   <script type="module" src="./main.mjs"></script>
@@ -20,9 +20,9 @@
     </header>
     <div class="bezel">
       <div class="screen">
-        <canvas id="arena" width="960" height="540" aria-label="MathBattle arena"></canvas>
+        <canvas id="arena" width="900" height="720" aria-label="MathBattle arena"></canvas>
         <div class="hud" id="hud" hidden>
-          <span id="shields" aria-label="Three shields">◆ ◆ ◆</span><span id="wave">WAVE 01</span><span>AI <b id="enemy-hp"></b></span>
+          <span id="shields" aria-label="Three shields">◆ ◆ ◆</span><span id="wave">WAVE 01</span><span id="enemy-hp" aria-label="Opponent lifelines"></span>
         </div>
         <form class="in-screen" id="menu">
           <h1 id="screen-title">MathBattle</h1>
@@ -31,8 +31,13 @@
             <button type="button" data-fighter="harshit" aria-pressed="false">Harshit</button>
           </div>
           <input id="player-name" aria-label="Player name" placeholder="Player name" maxlength="18" required autocomplete="nickname" enterkeyhint="go">
-          <button type="submit" id="start">Fight AI <span aria-hidden="true">▸</span></button>
+          <button type="submit" id="start"><span id="start-label">Play Harshit</span> <span aria-hidden="true">▸</span></button>
         </form>
+        <div id="interlude" class="interlude" hidden>
+          <p id="dialogue"></p>
+          <span>Aur dada gaay</span>
+          <strong id="reward"></strong>
+        </div>
         <p id="score-toast" role="status" hidden></p>
       </div>
     </div>
@@ -41,7 +46,6 @@
       <div class="grille" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></div>
       <button type="button" id="fire" aria-keyshortcuts="Space">FIRE</button>
     </div>
-    <footer><span>WASD / ↑↓←→</span><span>SPACE · FIRE</span></footer>
     <p id="notice" class="sr-only" aria-live="polite"></p>
     <dialog id="scores" aria-labelledby="scores-title">
       <header><h2 id="scores-title">Leaderboard</h2><form method="dialog"><button aria-label="Close leaderboard">✕</button></form></header>

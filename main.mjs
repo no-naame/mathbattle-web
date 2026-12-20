@@ -1,10 +1,9 @@
 import {mountLeaderboard} from './leaderboard.mjs';
-import {WIDTH, HEIGHT, makeWave, step, opponentOf} from './duel.mjs';
+import {WIDTH, HEIGHT, makeWave, step, opponentOf, rewardAfter} from './duel.mjs';
 
 const byId = id => document.getElementById(id);
 const canvas = byId('arena');
 const ctx = canvas.getContext('2d');
-const start = byId('start');
 const menu = byId('menu');
 const leaderboard = mountLeaderboard();
 const fighters = [...document.querySelectorAll('[data-fighter]')];
@@ -13,26 +12,26 @@ const fire = byId('fire');
 const sound = byId('sound');
 const hud = byId('hud');
 const notice = byId('notice');
-const images = {};
-for (const name of ['arena', 'pilots']) {
-  images[name] = new Image();
-  images[name].src = './assets/' + name + '.webp';
-}
-const art = {
-  suri: {crop:[33,77,658,721],color:'#ffca58'},
-  harshit: {crop:[1062,78,679,720],color:'#fc7568'},
+const screenTitle=byId('screen-title');
+const interlude=byId('interlude');
+const consoleCase=document.querySelector('.console');
+const loadImage=path => Object.assign(new Image(),{src:'./assets/'+path});
+const arena=loadImage('SoumitraSir1.jpeg');
+const art={
+  suri:{image:loadImage('1.1.png'),crop:[46,49,319,351],color:'#ffdb49',seam:.33,name:'Suri'},
+  harshit:{image:loadImage('2.1.png'),crop:[0,6,400,394],color:'#ff665b',seam:.52,name:'Harshit'},
 };
-
+const clips={
+  fire:{path:'Gun%2BSilencer.mp3',volume:.42},
+  hit:{path:'Grenade%2B1.mp3',volume:.34},
+};
 let audio;
-let laughBuffer;
-let laughSource;
 let soundOn = false;
 let selected = 'suri';
 let round = makeWave();
 let running = false;
 let queuedWave = 0;
-let nextLaugh = 10;
-let laughter = 0;
+let reward;
 let shake = 0;
 let flash = 0;
 let last = 0;
@@ -44,60 +43,56 @@ const keys = new Set();
 const sparks = [];
 
 sound.addEventListener('click', () => {
-  soundOn = !soundOn;
-  sound.textContent = soundOn ? 'Sound on' : 'Sound off';
+  soundOn=!soundOn;
+  sound.textContent=soundOn ? 'Sound on' : 'Sound off';
   sound.setAttribute('aria-pressed',String(soundOn));
-  if (soundOn) {
-    const AudioEngine = window.AudioContext || window.webkitAudioContext;
-    if (AudioEngine) {
-      audio ||= new AudioEngine();
-      audio.resume().then(() => tone(280,520,.12,.09)).catch(() => {});
-      laughBuffer ||= fetch('./assets/announcer.mp3')
-        .then(response => response.arrayBuffer())
-        .then(data => audio.decodeAudioData(data))
-        .catch(() => null);
-    }
-  } else stopLaugh();
+  const AudioEngine=window.AudioContext || window.webkitAudioContext;
+  if (!soundOn || !AudioEngine) return;
+  audio ||= new AudioEngine();
+  audio.resume().catch(() => {});
+  for (const clip of Object.values(clips)) {
+    clip.buffer ||= fetch('./assets/'+clip.path)
+      .then(response => response.arrayBuffer())
+      .then(data => audio.decodeAudioData(data)).catch(() => null);
+  }
 });
 
-function tone(from, to, duration, volume, type='triangle') {
-  if (!soundOn || !audio || audio.state!=='running') return;
-  const time = audio.currentTime;
-  const oscillator = audio.createOscillator();
-  const gain = audio.createGain();
-  const filter = audio.createBiquadFilter();
-  filter.type='lowpass';
-  filter.frequency.value=1550;
-  oscillator.type=type;
-  oscillator.frequency.setValueAtTime(from,time);
-  oscillator.frequency.exponentialRampToValueAtTime(to,time+duration);
-  gain.gain.setValueAtTime(volume,time);
-  gain.gain.exponentialRampToValueAtTime(.001,time+duration);
-  oscillator.connect(filter).connect(gain).connect(audio.destination);
-  oscillator.start(time);
-  oscillator.stop(time+duration);
+function playEffect(name) {
+  const clip=clips[name];
+  if (!soundOn || !clip.buffer) return;
+  clip.buffer.then(buffer => {
+    if (!soundOn || !buffer || audio.state!=='running') return;
+    const source=audio.createBufferSource();
+    const gain=audio.createGain();
+    source.buffer=buffer;
+    gain.gain.value=clip.volume;
+    source.connect(gain).connect(audio.destination);
+    source.start();
+  });
 }
 
+const quote=name => `Das rupaye ki Pepsi, ${art[name].name} sir sexy`;
 fighters.forEach(button => button.addEventListener('click', () => {
   selected=button.dataset.fighter;
   fighters.forEach(item => item.setAttribute('aria-pressed',String(item===button)));
-  notice.textContent=`You are ${button.textContent}. The AI is ${opponentOf(selected)}.`;
-  tone(270,390,.075,.07);
+  const rival=art[opponentOf(selected)].name;
+  byId('start-label').textContent='Play '+rival;
+  notice.textContent=`You are ${button.textContent}. You play ${rival}.`;
 }));
 
-function begin(wave=1, shield=3) {
-  round=makeWave(wave,shield);
+function begin(wave=1, {shield=3,speed=0,rapid=0}={}) {
+  round=makeWave(wave,shield,speed,rapid);
   queuedWave=0;
   sparks.length=0;
   flash=0;
-  nextLaugh=wave===1 ? 8 : 6;
   running=true;
   clearInput();
   menu.hidden=true;
+  interlude.hidden=true;
+  consoleCase.classList.add('playing');
   hud.hidden=false;
   updateHud();
   notice.textContent=`Wave ${wave}`;
-  tone(210,570,.23,.12);
 }
 
 menu.addEventListener('submit', event => {
@@ -128,11 +123,13 @@ function setStick(event) {
   const scale=length>extent ? extent/length : 1;
   stick.style.setProperty('--x',`${x*scale}px`);
   stick.style.setProperty('--y',`${y*scale}px`);
-  axis={x:x*scale/extent,y:y*scale/extent};
-  if (Math.hypot(axis.x,axis.y)<.13) axis={x:0,y:0};
+  const travel=Math.min(1,length/extent);
+  const input=length ? Math.max(0,(travel-.10)/.90)/length : 0;
+  axis={x:x*input,y:y*input};
 }
 function resetStick() {
   stickId=null;
+  stick.classList.remove('dragging');
   axis={x:0,y:0};
   stick.style.setProperty('--x','0px');
   stick.style.setProperty('--y','0px');
@@ -142,6 +139,7 @@ stick.addEventListener('pointerdown',event => {
   if (!running || stickId!==null || event.button!==0) return;
   event.preventDefault();
   stickId=event.pointerId;
+  stick.classList.add('dragging');
   stick.setPointerCapture(stickId);
   setStick(event);
 });
@@ -192,35 +190,10 @@ function controls() {
 }
 
 function updateHud() {
-  byId('shields').textContent=Array.from({length:3},(_,i) => i<round.shield ? '◆' : '◇').join(' ');
+  byId('shields').textContent=Array.from({length:Math.max(3,round.shield)},(_,i) => i<round.shield ? '◆' : '◇').join(' ');
   byId('shields').setAttribute('aria-label',`${round.shield} shields`);
   byId('wave').textContent='WAVE '+String(round.wave).padStart(2,'0');
   byId('enemy-hp').textContent='◆'.repeat(round.enemy.hp);
-}
-
-function stopLaugh() {
-  if (!laughSource) return;
-  laughSource.stop();
-  laughSource=null;
-}
-
-function playLaugh() {
-  laughter=3.7;
-  if (!soundOn || !laughBuffer) return;
-  laughBuffer.then(buffer => {
-    if (!soundOn || !buffer || !laughter || audio.state!=='running') return;
-    stopLaugh();
-    const source=audio.createBufferSource();
-    const gain=audio.createGain();
-    gain.gain.value=.48;
-    source.buffer=buffer;
-    source.connect(gain).connect(audio.destination);
-    laughSource=source;
-    source.onended=() => {
-      if (laughSource===source) laughSource=null;
-    };
-    source.start();
-  });
 }
 
 function burst(x,y,color,count) {
@@ -236,47 +209,38 @@ function effects(events) {
   for (const event of events) {
     const color=art[event.owner==='player' ? selected : opponentOf(selected)].color;
     if (event.type==='fire') {
-      tone(event.owner==='player' ? 590 : 350,87,.14,.095,'sawtooth');
+      playEffect('fire');
       const pilot=round[event.owner];
       burst(pilot.x+(event.owner==='player'?30:-30),pilot.y+5,color,5);
     } else {
       shake=.20;
       if (event.owner==='enemy') flash=.24;
       burst(event.x,event.y,color,25);
-      tone(143,38,.29,.24,'sawtooth');
+      playEffect('hit');
     }
   }
 }
 
 function paintPilot(pilot,name,side,time) {
   if (!pilot.hp) return;
-  const {crop,color}=art[name];
+  const {image,crop,color,seam}=art[name];
   const [sx,sy,sw,sh]=crop;
-  const y=pilot.y+Math.sin(time*6+side)*2;
-  const x=pilot.x-side*pilot.recoil*6;
+  const y=pilot.y+Math.sin(time*4+side)*1.7;
   ctx.save();
-  ctx.translate(x,y);
-  ctx.scale((name==='suri' ? side : -side),1);
-  if (pilot.safeUntil>round.time && Math.sin(round.time*58)>.15) ctx.globalAlpha=.45;
-  const shadow=ctx.createRadialGradient(0,5,15,0,5,50);
-  shadow.addColorStop(0,color+'50');
-  shadow.addColorStop(1,color+'00');
-  ctx.fillStyle=shadow;
-  ctx.fillRect(-52,-48,104,104);
-  if (images.pilots.naturalWidth) {
-    const width=76;
+  ctx.translate(pilot.x-side*pilot.recoil*5,y);
+  if (pilot.safeUntil>round.time && Math.sin(round.time*55)>.15) ctx.globalAlpha=.48;
+  ctx.fillStyle=color;
+  ctx.shadowColor='#092536';
+  ctx.shadowBlur=7;
+  ctx.fillRect(-26,54,52,4);
+  ctx.shadowBlur=0;
+  if (image.naturalWidth) {
+    const width=103;
     const height=width*sh/sw;
-    const seam=.60;
-    const baseY=-height/2;
-    ctx.drawImage(images.pilots,sx,sy,sw,sh*seam,-width/2,baseY,width,height*seam+.4);
-    ctx.drawImage(images.pilots,sx,sy+sh*seam,sw,sh*(1-seam),-width/2,
-      baseY+height*seam,width,height*(1-seam)+pilot.recoil*6);
-  } else {
-    ctx.strokeStyle=color;
-    ctx.lineWidth=4;
-    ctx.beginPath();
-    ctx.arc(0,0,32,0,Math.PI*2);
-    ctx.stroke();
+    const top=-height/2;
+    ctx.drawImage(image,sx,sy,sw,sh*seam,-width/2,top,width,height*seam+.5);
+    ctx.drawImage(image,sx,sy+sh*seam,sw,sh*(1-seam),-width/2,
+      top+height*seam,width,height*(1-seam)+pilot.recoil*3.5);
   }
   ctx.restore();
 }
@@ -285,31 +249,13 @@ function draw(time) {
   ctx.fillStyle='#0e2026';
   ctx.fillRect(0,0,WIDTH,HEIGHT);
   ctx.save();
-  const wobble=laughter ? Math.sin(laughter*32)*2.6 : 0;
-  const hitShake=shake ? (Math.random()-.5)*shake*45 : 0;
+  const hitShake=shake ? (Math.random()-.5)*shake*28 : 0;
   ctx.translate(hitShake,0);
-  if (images.arena.naturalWidth) {
-    ctx.drawImage(images.arena,-4,-4+wobble,WIDTH+8,HEIGHT+8);
-  }
-  if (laughter && images.arena.naturalWidth) {
-    ctx.save();
-    ctx.globalAlpha=.13;
-    ctx.translate(WIDTH/2,HEIGHT/2);
-    ctx.scale(1.04,1.04);
-    ctx.drawImage(images.arena,-WIDTH/2,-HEIGHT/2,WIDTH,HEIGHT);
-    ctx.restore();
-  }
-  ctx.fillStyle='rgba(4,17,20,.26)';
+  if (arena.naturalWidth) ctx.drawImage(arena,0,6,800,730,-4,-4,WIDTH+8,HEIGHT+8);
+  ctx.fillStyle='rgba(2,18,26,.12)';
   ctx.fillRect(0,0,WIDTH,HEIGHT);
-  ctx.fillStyle='#08191c88';
-  ctx.fillRect(WIDTH/2-4,0,8,HEIGHT);
-  ctx.strokeStyle='#6bb3a47a';
-  ctx.setLineDash([7,10]);
-  ctx.beginPath();
-  ctx.moveTo(WIDTH/2,.5);
-  ctx.lineTo(WIDTH/2,HEIGHT);
-  ctx.stroke();
-  ctx.setLineDash([]);
+  ctx.fillStyle='#080f14b9';
+  ctx.fillRect(WIDTH/2-3,0,6,HEIGHT);
   for (const shot of round.shots) {
     const color=art[shot.owner==='player' ? selected : opponentOf(selected)].color;
     ctx.save();
@@ -337,15 +283,6 @@ function draw(time) {
     ctx.fillStyle=`rgba(255,75,43,${flash*.58})`;
     ctx.fillRect(0,0,WIDTH,HEIGHT);
   }
-  if (queuedWave) {
-    ctx.textAlign='center';
-    ctx.font='900 40px system-ui';
-    ctx.fillStyle='#fff0c5';
-    ctx.shadowColor='#000';
-    ctx.shadowBlur=14;
-    ctx.fillText('WAVE CLEAR',WIDTH/2,HEIGHT/2);
-    ctx.shadowBlur=0;
-  }
   ctx.restore();
 }
 
@@ -362,30 +299,29 @@ function frame(milliseconds) {
     effects(changes);
     tap=Math.max(0,tap-dt);
     if (changes.some(event => event.type==='hit')) updateHud();
-    if (round.time>nextLaugh) {
-      playLaugh();
-      nextLaugh+=14;
-    }
     if (round.result==='clear') {
-      queuedWave=.83;
-      playLaugh();
-      notice.textContent='Wave clear';
+      clearInput();
+      reward=rewardAfter(round);
+      queuedWave=2.5;
+      byId('dialogue').textContent=quote(selected);
+      byId('reward').textContent=reward.label;
+      interlude.hidden=false;
+      notice.textContent=`Wave clear. ${quote(selected)}. ${reward.label}.`;
       leaderboard.score(round.wave);
     }
     if (round.result==='loss') {
-      playLaugh();
       running=false;
       clearInput();
-      byId('screen-title').textContent='Wave '+round.wave;
-      start.firstChild.textContent='Retry AI ';
+      consoleCase.classList.remove('playing');
+      hud.hidden=true;
+      screenTitle.textContent=quote(opponentOf(selected));
       menu.hidden=false;
       notice.textContent='Run ended on wave '+round.wave;
     }
   } else if (queuedWave) {
     queuedWave=Math.max(0,queuedWave-dt);
-    if (!queuedWave) begin(round.wave+1,round.shield);
+    if (!queuedWave) begin(round.wave+1,reward);
   }
-  laughter=Math.max(0,laughter-dt);
   shake=Math.max(0,shake-dt);
   flash=Math.max(0,flash-dt);
   for (let i=sparks.length-1;i>=0;i--) {
