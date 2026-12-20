@@ -175,3 +175,18 @@ body { padding:clamp(5px, 1.3vw, 16px); }
   .playing #stick { width:70px; }
   .playing #fire { width:59px; }
 }
+.setup-controls {
+  margin:0; color:#e0f4ee; font-size:clamp(.65rem,1.6vw,.82rem);
+  line-height:1.45; text-shadow:0 2px 5px #000;
+}
+.setup-controls b { color:#ffe19b; }
+.guide-keyboard { display:none; }
+@media (min-width:720px) and (hover:hover) and (pointer:fine) {
+  .guide-touch,.deck { display:none; }
+  .guide-keyboard { display:block; }
+  .console { width:min(100%,1180px,calc((100svh - 85px)*1.25)); }
+  .console.playing { width:min(100%,1180px,calc((100svh - 42px)*1.25)); }
+}
+@media (max-height:480px) {
+  .in-screen { gap:3px; }
+}
