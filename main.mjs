@@ -31,6 +31,7 @@ audio.hit.volume = .43;
 
 const keys = new Set();
 const pointers = new Map();
+const pendingFire = new Set();
 const bindings = {
   yellow: { up: 'KeyW', down: 'KeyS', left: 'KeyA', right: 'KeyD', fire: 'Digit1' },
   red: { up: 'ArrowUp', down: 'ArrowDown', left: 'ArrowLeft', right: 'ArrowRight', fire: 'Digit0' },
@@ -58,13 +59,14 @@ sound.addEventListener('click', () => {
 
 function clearInputs() {
   keys.clear();
+  pendingFire.clear();
   for (const entry of pointers.values()) entry.button.classList.remove('pressed');
   pointers.clear();
 }
 
 function readInputs(player) {
   return Object.fromEntries(Object.entries(bindings[player]).map(([action, code]) => [
-    action, keys.has(code) || [...pointers.values()].some(entry => entry.player === player && entry.action === action),
+    action, (action === 'fire' && pendingFire.has(player)) || keys.has(code) || [...pointers.values()].some(entry => entry.player === player && entry.action === action),
   ]));
 }
 
@@ -72,6 +74,8 @@ window.addEventListener('keydown', event => {
   if (!playing || !allowedKeys.has(event.code) || event.target.matches('select, input, textarea')) return;
   event.preventDefault();
   keys.add(event.code);
+  if (event.code === 'Digit1') pendingFire.add('yellow');
+  if (event.code === 'Digit0') pendingFire.add('red');
 });
 window.addEventListener('keyup', event => keys.delete(event.code));
 window.addEventListener('blur', clearInputs);
@@ -85,7 +89,10 @@ for (const button of document.querySelectorAll('[data-action]')) {
     event.preventDefault();
     button.setPointerCapture(event.pointerId);
     button.classList.add('pressed');
-    pointers.set(event.pointerId, { button, player: button.closest('[data-player]').dataset.player, action: button.dataset.action });
+    const player = button.closest('[data-player]').dataset.player;
+    const action = button.dataset.action;
+    pointers.set(event.pointerId, { button, player, action });
+    if (action === 'fire') pendingFire.add(player);
   });
   function release(event) {
     pointers.delete(event.pointerId);
@@ -187,6 +194,7 @@ function frame(now) {
   if (playing) {
     const red = mode.value === 'solo' ? { ...cpuInput(round), cpu: true } : readInputs('red');
     for (const effect of step(round, dt, readInputs('yellow'), red)) playSound(effect);
+    pendingFire.clear();
     if (round.winner) finish(round.winner);
   }
   draw();
