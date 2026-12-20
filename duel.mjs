@@ -1,101 +1,206 @@
 export const WIDTH = 900;
 export const HEIGHT = 720;
-const MID = WIDTH / 2;
-const RADIUS = 41;
-const DX_MIN = 52;
-const DY_MIN = 66;
-const DY_MAX = HEIGHT - 59;
+export const POWER_SECONDS = 8;
+const RADIUS = 36;
+const PAD_X = 51;
+const PAD_TOP = 68;
+const PAD_BOTTOM = HEIGHT - 58;
+const SHOT_LIMIT = 2;
 const clamp = (n, min, max) => Math.max(min, Math.min(max, n));
 
 export const opponentOf = fighter => fighter === 'suri' ? 'harshit' : 'suri';
 
-export function makeWave(wave = 1, shield = 3, speed = 0, spread = 1) {
+export function makeWave(wave = 1, {shield=3, power=null}={}) {
   return {
-    wave, shield, speed, spread, time: 0, result: null, shots: [],
-    player: {x:143,y:365,hp:shield,cooldown:0,recoil:0,vy:0},
-    enemy: {x:754,y:331,hp:Math.min(4, 2 + Math.floor((wave-1)/3)),cooldown:.75,recoil:0,vy:0},
+    wave, shield, power, time:0, result:null, shots:[], warp:null,
+    nextWarp: wave >= 3 ? 10 : Infinity,
+    nextTrick: wave >= 2 ? Math.max(2.2,5-wave*.23) : Infinity,
+    player:{x:143,y:365,hp:shield,cooldown:0,recoil:0,vx:0,vy:0,facing:1,safeUntil:0},
+    enemy:{x:754,y:331,hp:Math.min(7,2+Math.floor((wave-1)/3)),cooldown:1.05,recoil:0,vx:0,vy:0,facing:-1,safeUntil:0,surgeUntil:0},
   };
 }
 
-export function rewardAfter({wave,shield,speed,spread}) {
-  const state={shield,speed,spread};
+export function activePower(state) {
+  return state.time < POWER_SECONDS ? state.power : null;
+}
+
+export function rewardAfter({wave,shield}) {
   if ((wave%3===0 || shield===1) && shield<4)
-    return {...state,shield:shield+1,label:'+1 LIFELINE',kind:'life'};
-  if (wave%3!==2 && speed<255)
-    return {...state,speed:speed+85,label:'+1 SPEED',kind:'speed'};
-  if (spread<4)
-    return {...state,spread:spread+1,label:`${spread+1}× SHOT`,kind:'spread'};
-  if (shield<4)
-    return {...state,shield:shield+1,label:'+1 LIFELINE',kind:'life'};
-  return {...state,label:'FULL POWER',kind:'full'};
+    return {shield:shield+1,power:null,label:'+1 LIFELINE',kind:'life'};
+  if (wave%3===2)
+    return {shield,power:'double',label:'DOUBLE SHOT · 8 SEC',kind:'spread'};
+  return {shield,power:'speed',label:'SPEED UP · 8 SEC',kind:'speed'};
 }
 
-function projectile(source, owner, direction, angle, speed) {
-  const vx = Math.cos(angle) * speed * direction;
-  const vy = Math.sin(angle) * speed;
-  return {owner,x:source.x+direction*RADIUS,y:source.y+5,vx,vy};
+function projectile(source, owner, angle, speed, bank=false) {
+  const dx=Math.cos(angle);
+  const dy=Math.sin(angle);
+  return {owner,x:source.x+dx*RADIUS,y:source.y+dy*RADIUS,vx:dx*speed,vy:dy*speed,bank,bounces:bank?1:0};
 }
 
-function go(pilot, dx, dy, speed, dt, low, high) {
-  pilot.x = clamp(pilot.x + dx * speed * dt, low, high);
-  const priorY = pilot.y;
-  pilot.y = clamp(pilot.y + dy * speed * dt, DY_MIN, DY_MAX);
-  pilot.vy = (pilot.y-priorY)/dt;
+function go(pilot, dx, dy, speed, dt) {
+  const scale=Math.max(1,Math.hypot(dx,dy));
+  const x=clamp(pilot.x+dx/scale*speed*dt,PAD_X,WIDTH-PAD_X);
+  const y=clamp(pilot.y+dy/scale*speed*dt,PAD_TOP,PAD_BOTTOM);
+  pilot.vx=(x-pilot.x)/dt;
+  pilot.vy=(y-pilot.y)/dt;
+  pilot.x=x;
+  pilot.y=y;
 }
 
-export function step(state, input, dt) {
-  if (state.result || dt <= 0) return [];
-  const {player,enemy,wave} = state;
-  const effects = [];
-  state.time += dt;
-  for (const ship of [player,enemy]) {
-    ship.cooldown = Math.max(0,ship.cooldown-dt);
-    ship.recoil = Math.max(0,ship.recoil-dt*4.8);
+function steerRival(state, level, dt) {
+  const {player,enemy,time}=state;
+  const dx=player.x-enemy.x;
+  const dy=player.y-enemy.y;
+  const distance=Math.hypot(dx,dy)||1;
+  const orbit=Math.sin(time*1.35)>.13 ? 1 : -1;
+  const pressure=clamp((distance-(195-level*3))/87,-1,1);
+  let moveX=dx/distance*pressure-dy/distance*.69*orbit;
+  let moveY=dy/distance*pressure+dx/distance*.69*orbit;
+  for (const shot of state.shots) {
+    if (shot.owner!=='player') continue;
+    const gapX=enemy.x-shot.x;
+    const gapY=enemy.y-shot.y;
+    const eta=(gapX*shot.vx+gapY*shot.vy)/(shot.vx**2+shot.vy**2);
+    if (eta<=0 || eta>.14+level*.005) continue;
+    const missX=gapX-shot.vx*eta;
+    const missY=gapY-shot.vy*eta;
+    if (Math.hypot(missX,missY)>48) continue;
+    const speed=Math.hypot(shot.vx,shot.vy);
+    const rightX=-shot.vy/speed;
+    const rightY=shot.vx/speed;
+    const sign=(missX*rightX+missY*rightY)>0 ? 1 : -1;
+    const safe=enemy.x+rightX*sign*75>PAD_X && enemy.x+rightX*sign*75<WIDTH-PAD_X &&
+      enemy.y+rightY*sign*75>PAD_TOP && enemy.y+rightY*sign*75<PAD_BOTTOM;
+    const dodge=safe ? sign : -sign;
+    const response=.43+level*.081;
+    moveX+=rightX*dodge*response;
+    moveY+=rightY*dodge*response;
+    break;
   }
-  go(player,input.x,input.y,505+state.speed,dt,DX_MIN,MID-56);
-  const level = Math.min(10,wave-1);
-  const beat = Math.sin(state.time*(2.6+level*.23));
-  const threat = state.shots.find(shot => shot.owner === 'player' && enemy.x-shot.x < 150+level*9 &&
-    enemy.x>shot.x && Math.abs(shot.y-enemy.y)<RADIUS+7);
-  const drift = state.time < .72 ? .18 : beat;
-  const target = threat && wave > 1 ? enemy.y + (enemy.y < DY_MAX-66 && (enemy.y>threat.y || enemy.y<DY_MIN+66) ? 90 : -90)
-    : player.y + (48 + level*4)*drift;
-  go(enemy,Math.sin(state.time*1.65)*.35,clamp((target-enemy.y)/59,-1,1),
-    325+level*19,dt,MID+56,WIDTH-DX_MIN);
-  if (input.fire && !player.cooldown) {
-    for (let i=0;i<state.spread;i++) {
-      const angle=(i-(state.spread-1)/2)*.115;
-      state.shots.push(projectile(player,'player',1,angle,860));
+  const surge=time<enemy.surgeUntil ? 100 : 0;
+  go(enemy,moveX,moveY,280+level*14+surge,dt);
+}
+
+function startWarp(state, level, random) {
+  const {player,enemy,time}=state;
+  const moving=Math.hypot(player.vx,player.vy)>40;
+  const away=moving ? Math.atan2(-player.vy,-player.vx) : Math.atan2(player.y-enemy.y,player.x-enemy.x);
+  const directions=[0,.8,-.8,1.6,-1.6,Math.PI];
+  const positions=directions.map(offset => {
+    const angle=away+offset;
+    return {x:clamp(player.x+Math.cos(angle)*190,PAD_X,WIDTH-PAD_X),
+      y:clamp(player.y+Math.sin(angle)*190,PAD_TOP,PAD_BOTTOM)};
+  });
+  const spot=positions.find(p=>Math.hypot(p.x-player.x,p.y-player.y)>145) || positions[0];
+  state.warp={...spot,ends:time+.6};
+  state.nextWarp=time+Math.max(8,15-level*.38)+random()*4;
+}
+
+function closestDistance(x,y,a,b) {
+  const dx=b.x-a.x;
+  const dy=b.y-a.y;
+  const fraction=clamp(((x-a.x)*dx+(y-a.y)*dy)/(dx*dx+dy*dy||1),0,1);
+  return Math.hypot(x-a.x-dx*fraction,y-a.y-dy*fraction);
+}
+
+function moveShot(state, shot, dt, effects) {
+  const target=shot.owner==='player'?state.enemy:state.player;
+  const start={x:shot.x,y:shot.y};
+  const end={x:shot.x+shot.vx*dt,y:shot.y+shot.vy*dt};
+  const edges=[
+    end.x<0 ? [0,'x'] : end.x>WIDTH ? [WIDTH,'x'] : null,
+    end.y<0 ? [0,'y'] : end.y>HEIGHT ? [HEIGHT,'y'] : null,
+  ].filter(Boolean).map(([edge,axis])=>({axis,t:(edge-start[axis])/(end[axis]-start[axis])}));
+  const edge=edges.sort((a,b)=>a.t-b.t)[0];
+  const points=[start];
+  if (edge && shot.bounces) {
+    const impact={x:start.x+shot.vx*dt*edge.t,y:start.y+shot.vy*dt*edge.t};
+    points.push(impact);
+    const component=edge.axis==='x'?'vx':'vy';
+    shot[component]*=-1;
+    shot.bounces--;
+    end.x=impact.x+shot.vx*dt*(1-edge.t);
+    end.y=impact.y+shot.vy*dt*(1-edge.t);
+    effects.push({type:'bounce',owner:shot.owner,...impact});
+  }
+  points.push(end);
+  shot.x=end.x;
+  shot.y=end.y;
+  const canHit=target.hp && !(shot.owner==='player' && state.warp);
+  if (canHit && points.slice(1).some((p,i)=>closestDistance(target.x,target.y,points[i],p)<RADIUS)) {
+    if (state.time>=target.safeUntil) {
+      target.hp--;
+      target.safeUntil=state.time+(shot.owner==='player'?.10:.55);
+      effects.push({type:'hit',owner:shot.owner,x:target.x,y:target.y});
     }
-    player.cooldown=.19;
+    return false;
+  }
+  return end.x>=0 && end.x<=WIDTH && end.y>=0 && end.y<=HEIGHT;
+}
+
+export function step(state,input,dt,random=Math.random) {
+  if (state.result || dt<=0) return [];
+  const {player,enemy,wave}=state;
+  const effects=[];
+  state.time+=dt;
+  for (const pilot of [player,enemy]) {
+    pilot.cooldown=Math.max(0,pilot.cooldown-dt);
+    pilot.recoil=Math.max(0,pilot.recoil-dt*4.8);
+  }
+  const level=Math.min(22,wave-1);
+  const power=activePower(state);
+  go(player,input.x,input.y,power==='speed'?565:450,dt);
+
+  if (!state.warp && state.time>=state.nextWarp) startWarp(state,level,random);
+  if (state.warp && state.time>=state.warp.ends) {
+    enemy.x=state.warp.x;
+    enemy.y=state.warp.y;
+    enemy.cooldown=Math.max(.52,enemy.cooldown);
+    effects.push({type:'warp',owner:'enemy',x:enemy.x,y:enemy.y});
+    state.warp=null;
+  }
+  if (!state.warp) steerRival(state,level,dt);
+
+  const assist=Math.min(.15,Math.hypot(enemy.x-player.x,enemy.y-player.y)/1700);
+  const aim=Math.atan2(enemy.y+enemy.vy*assist-player.y,enemy.x+enemy.vx*assist-player.x);
+  player.facing=enemy.x>=player.x?1:-1;
+  enemy.facing=-player.facing;
+  const playerRoom=SHOT_LIMIT-state.shots.filter(s=>s.owner==='player').length;
+  if (input.fire && !player.cooldown && playerRoom>0) {
+    const count=power==='double' && playerRoom===2 ? 2 : 1;
+    for(let i=0;i<count;i++) {
+      const angle=aim+(i-(count-1)/2)*.14;
+      state.shots.push(projectile(player,'player',angle,720));
+    }
+    player.cooldown=.38;
     player.recoil=1;
     effects.push({type:'fire',owner:'player'});
   }
-  if (!enemy.cooldown && Math.abs(player.y-enemy.y) < 145+level*8) {
-    const aim = clamp((player.y+player.vy*(.055+level*.011)-enemy.y)/(enemy.x-player.x),-.42,.42);
-    state.shots.push(projectile(enemy,'enemy',-1,Math.atan(aim),640+level*29));
-    if (wave>=4 && Math.sin(state.time*3)>.3)
-      state.shots.push(projectile(enemy,'enemy',-1,Math.atan(aim)+.14,640+level*29));
-    enemy.cooldown=.63-level*.037;
+
+  const rivalRoom=SHOT_LIMIT-state.shots.filter(s=>s.owner==='enemy').length;
+  const distance=Math.hypot(player.x-enemy.x,player.y-enemy.y);
+  if (!state.warp && !enemy.cooldown && rivalRoom && distance>RADIUS*1.85) {
+    const trick=state.time>=state.nextTrick;
+    const bank=trick && random()<.65;
+    const lead=Math.min(.21,.07+level*.009);
+    const aimX=player.x+player.vx*lead;
+    const aimY=player.y+player.vy*lead;
+    const wall=enemy.x<WIDTH/2 ? 0 : WIDTH;
+    let angle=Math.atan2(aimY-enemy.y,(bank?wall*2-aimX:aimX)-enemy.x);
+    if (!bank) angle+=Math.sin(state.time*4.9)*Math.max(.045,.20-level*.007);
+    if (trick && !bank) angle+=(random()-.5)*.7;
+    state.shots.push(projectile(enemy,'enemy',angle,490+level*16,bank));
+    if (trick) {
+      state.nextTrick=state.time+Math.max(3.4,7-level*.19)+random()*3;
+      if (wave>=4) enemy.surgeUntil=state.time+2;
+    }
+    enemy.cooldown=Math.max(.51,1.05-level*.024);
     enemy.recoil=1;
     effects.push({type:'fire',owner:'enemy'});
   }
-  state.shots = state.shots.filter(shot => {
-    const target = shot.owner==='player' ? enemy : player;
-    const oldX=shot.x;
-    shot.x+=shot.vx*dt;
-    shot.y+=shot.vy*dt;
-    if (target.hp && Math.min(oldX,shot.x)<target.x+RADIUS-5 &&
-        Math.max(oldX,shot.x)>target.x-RADIUS+5 && Math.abs(shot.y-target.y)<RADIUS-3) {
-      if (shot.owner==='player' || state.time >= (target.safeUntil || 0)) {
-        target.hp--;
-        target.safeUntil=state.time+.46;
-        effects.push({type:'hit',owner:shot.owner,x:target.x,y:target.y});
-      }
-      return false;
-    }
-    return shot.x>-25 && shot.x<WIDTH+25 && shot.y>0 && shot.y<HEIGHT;
-  });
+
+  state.shots=state.shots.filter(shot=>moveShot(state,shot,dt,effects));
   state.shield=player.hp;
   if (!player.hp) state.result='loss';
   else if (!enemy.hp) state.result='clear';

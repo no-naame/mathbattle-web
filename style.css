@@ -190,3 +190,4 @@ body { padding:clamp(5px, 1.3vw, 16px); }
 @media (max-height:480px) {
   .in-screen { gap:3px; }
 }
+#power-status { display:block; margin-top:5px; color:#ffe09b; white-space:nowrap; font:800 clamp(.6rem,1.5vw,.78rem) ui-monospace,monospace; letter-spacing:.03em; }

@@ -1,5 +1,5 @@
 import {mountLeaderboard} from './leaderboard.mjs';
-import {WIDTH, HEIGHT, makeWave, step, opponentOf, rewardAfter} from './duel.mjs';
+import {WIDTH, HEIGHT, makeWave, step, opponentOf, rewardAfter, activePower, POWER_SECONDS} from './duel.mjs';
 
 const byId = id => document.getElementById(id);
 const canvas = byId('arena');
@@ -11,6 +11,7 @@ const stick = byId('stick');
 const fire = byId('fire');
 const sound = byId('sound');
 const hud = byId('hud');
+const powerBadge=byId('power-status');
 const notice = byId('notice');
 const screenTitle=byId('screen-title');
 const interlude=byId('interlude');
@@ -83,8 +84,8 @@ fighters.forEach(button => button.addEventListener('click', () => {
   notice.textContent=`You play as ${art[selected].name}, against ${rival}.`;
 }));
 
-function begin(wave=1, {shield=3,speed=0,spread=1}={}) {
-  round=makeWave(wave,shield,speed,spread);
+function begin(wave=1, perks={}) {
+  round=makeWave(wave,perks);
   queuedWave=0;
   sparks.length=0;
   flash=0;
@@ -96,6 +97,7 @@ function begin(wave=1, {shield=3,speed=0,spread=1}={}) {
   consoleCase.classList.add('playing');
   hud.hidden=false;
   updateHud();
+  updatePowerStatus();
   notice.textContent=`Score ${wave-1}`;
 }
 
@@ -206,6 +208,16 @@ function updateHud() {
   byId('enemy-hp').textContent='◆'.repeat(round.enemy.hp);
 }
 
+function updatePowerStatus() {
+  const power=activePower(round);
+  powerBadge.hidden=!power;
+  if (power) {
+    const label=power==='speed'?'Speed':'Double shot';
+    const text=`${label} · ${Math.ceil(POWER_SECONDS-round.time)}s`;
+    if (powerBadge.textContent!==text) powerBadge.textContent=text;
+  }
+}
+
 function burst(x,y,color,count) {
   for (let i=0;i<count;i++) {
     const angle=Math.random()*Math.PI*2;
@@ -221,7 +233,9 @@ function effects(events) {
     if (event.type==='fire') {
       playEffect('fire');
       const pilot=round[event.owner];
-      burst(pilot.x+(event.owner==='player'?30:-30),pilot.y+5,color,5);
+      burst(pilot.x+pilot.facing*30,pilot.y+5,color,5);
+    } else if (event.type==='warp' || event.type==='bounce') {
+      burst(event.x,event.y,'#ffc58d',event.type==='warp'?26:9);
     } else {
       shake=.20;
       if (event.owner==='enemy') flash=.24;
@@ -232,13 +246,20 @@ function effects(events) {
 }
 
 function paintPilot(pilot,name,side,time) {
-  if (!pilot.hp) return;
+  if (!pilot.hp || (pilot===round.enemy && round.warp)) return;
   const {image,crop,color,seam}=art[name];
   const [sx,sy,sw,sh]=crop;
   const y=pilot.y+Math.sin(time*4+side)*1.7;
   ctx.save();
-  ctx.translate(pilot.x-side*pilot.recoil*5,y);
+  ctx.translate(pilot.x-pilot.facing*pilot.recoil*5,y);
   if (pilot.safeUntil>round.time && Math.sin(round.time*55)>.15) ctx.globalAlpha=.48;
+  if (pilot.surgeUntil>round.time) {
+    ctx.strokeStyle='#ffab60c9';
+    ctx.lineWidth=3;
+    ctx.beginPath();
+    ctx.ellipse(0,49,51,12,0,0,Math.PI*2);
+    ctx.stroke();
+  }
   ctx.fillStyle=color;
   ctx.shadowColor='#092536';
   ctx.shadowBlur=7;
@@ -272,10 +293,17 @@ function draw(time) {
     ctx.fillStyle=glow;
     ctx.fillRect(0,0,WIDTH,HEIGHT);
   }
-  ctx.fillStyle='#080f14b9';
-  ctx.fillRect(WIDTH/2-3,0,6,HEIGHT);
+  if (round.warp) {
+    ctx.strokeStyle='#ffcf91';
+    ctx.lineWidth=3;
+    ctx.setLineDash([10,9]);
+    ctx.beginPath();
+    ctx.arc(round.warp.x,round.warp.y,44+Math.sin(time*25)*5,0,Math.PI*2);
+    ctx.stroke();
+    ctx.setLineDash([]);
+  }
   for (const shot of round.shots) {
-    const color=art[shot.owner==='player' ? selected : opponentOf(selected)].color;
+    const color=shot.bank?'#ffd7a1':art[shot.owner==='player' ? selected : opponentOf(selected)].color;
     ctx.save();
     ctx.translate(shot.x,shot.y);
     ctx.rotate(Math.atan2(shot.vy,shot.vx));
@@ -289,14 +317,16 @@ function draw(time) {
     ctx.fillRect(-29,-3,36,6);
     ctx.restore();
   }
-  if (round.speed && Math.hypot(movement.x,movement.y)>.55) {
+  if (activePower(round)==='speed' && Math.hypot(round.player.vx,round.player.vy)>180) {
+    const mx=round.player.vx/565;
+    const my=round.player.vy/565;
     ctx.strokeStyle='#ffc85e86';
     ctx.lineWidth=3;
     for (let i=0;i<3;i++) {
       const offset=i*13-13;
       ctx.beginPath();
-      ctx.moveTo(round.player.x-movement.x*43+offset,round.player.y-movement.y*43);
-      ctx.lineTo(round.player.x-movement.x*(76+i*6)+offset,round.player.y-movement.y*(76+i*6));
+      ctx.moveTo(round.player.x-mx*43+offset,round.player.y-my*43);
+      ctx.lineTo(round.player.x-mx*(76+i*6)+offset,round.player.y-my*(76+i*6));
       ctx.stroke();
     }
   }
@@ -326,6 +356,7 @@ function frame(milliseconds) {
   if (running && !round.result) {
     const changes=step(round,controls(dt),dt);
     effects(changes);
+    updatePowerStatus();
     tap=Math.max(0,tap-dt);
     if (changes.some(event => event.type==='hit')) updateHud();
     if (round.result==='clear') {
